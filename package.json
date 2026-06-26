@@ -1,0 +1,13 @@
+{
+  "name": "my-public-backlog",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A lightweight, cloud-synced video game backlog. Public reads, secret-gated writes.",
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@upstash/redis": "^1.34.0"
+  }
+}

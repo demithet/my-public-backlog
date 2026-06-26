@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>My Public Backlog</title>
+  <meta name="description" content="A lightweight, cloud-synced video game backlog." />
+
+  <!-- Tailwind (CDN) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- FontAwesome (CDN) -->
+  <link
+    rel="stylesheet"
+    href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
+  />
+  <style>
+    /* Subtle scrollbar + drag affordances */
+    .dragging { opacity: 0.4; }
+    .drop-target { outline: 2px dashed #38bdf8; outline-offset: -2px; }
+    .card-img-fallback {
+      background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spin { animation: spin 0.8s linear infinite; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen antialiased">
+  <div class="max-w-6xl mx-auto px-4 py-8">
+
+    <!-- Header -->
+    <header class="flex items-center justify-between gap-4 mb-8 flex-wrap">
+      <div>
+        <h1 class="text-3xl font-bold tracking-tight flex items-center gap-3">
+          <i class="fa-solid fa-gamepad text-sky-400"></i>
+          My Public Backlog
+        </h1>
+        <p class="text-slate-400 text-sm mt-1">
+          Anyone can browse. Editing needs the shared secret.
+        </p>
+      </div>
+
+      <!-- Sync indicator -->
+      <div id="sync-indicator"
+           class="flex items-center gap-2 text-sm px-3 py-1.5 rounded-full bg-slate-800/80 border border-slate-700">
+        <i id="sync-icon" class="fa-solid fa-cloud text-slate-400"></i>
+        <span id="sync-text" class="text-slate-300">Loading…</span>
+      </div>
+    </header>
+
+    <!-- Search -->
+    <div class="relative mb-10">
+      <div class="relative">
+        <i class="fa-solid fa-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-slate-500"></i>
+        <input
+          id="search-input"
+          type="text"
+          autocomplete="off"
+          placeholder="Search for a game to add…"
+          class="w-full bg-slate-900 border border-slate-700 rounded-xl pl-11 pr-11 py-3
+                 text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2
+                 focus:ring-sky-500 focus:border-sky-500 transition"
+        />
+        <i id="search-spinner"
+           class="fa-solid fa-spinner spin absolute right-4 top-1/2 -translate-y-1/2 text-sky-400 hidden"></i>
+      </div>
+
+      <!-- Results dropdown -->
+      <div id="search-results"
+           class="absolute z-20 left-0 right-0 mt-2 bg-slate-900 border border-slate-700
+                  rounded-xl shadow-2xl overflow-hidden hidden"></div>
+    </div>
+
+    <!-- Backlog grid -->
+    <div id="grid"
+         class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4"></div>
+
+    <!-- Empty state -->
+    <div id="empty-state" class="text-center py-20 text-slate-500 hidden">
+      <i class="fa-solid fa-ghost text-5xl mb-4"></i>
+      <p class="text-lg">Your backlog is empty.</p>
+      <p class="text-sm">Search above to add your first game.</p>
+    </div>
+  </div>
+
+  <script>
+    // ------------------------------------------------------------------
+    // State
+    // ------------------------------------------------------------------
+    let backlog = [];
+    let dragIndex = null;
+
+    const $ = (id) => document.getElementById(id);
+    const grid = $("grid");
+
+    // ------------------------------------------------------------------
+    // Edit secret (stored locally, per device)
+    // ------------------------------------------------------------------
+    function getSecret(forcePrompt = false) {
+      let secret = localStorage.getItem("edit_secret");
+      if (!secret || forcePrompt) {
+        secret = prompt("Enter the edit secret to save changes:") || "";
+        if (secret) localStorage.setItem("edit_secret", secret);
+      }
+      return secret;
+    }
+
+    // ------------------------------------------------------------------
+    // Sync indicator
+    // ------------------------------------------------------------------
+    function setSync(state) {
+      const icon = $("sync-icon");
+      const text = $("sync-text");
+      const map = {
+        loading: ["fa-solid fa-spinner spin text-sky-400", "Loading…"],
+        saving:  ["fa-solid fa-spinner spin text-sky-400", "Saving…"],
+        synced:  ["fa-solid fa-cloud-arrow-up text-emerald-400", "Cloud Synced"],
+        error:   ["fa-solid fa-triangle-exclamation text-rose-400", "Save failed"],
+        denied:  ["fa-solid fa-lock text-amber-400", "Wrong secret"],
+      };
+      const [cls, label] = map[state] || map.synced;
+      icon.className = cls;
+      text.textContent = label;
+    }
+
+    // ------------------------------------------------------------------
+    // Data load / save
+    // ------------------------------------------------------------------
+    async function loadBacklog() {
+      setSync("loading");
+      try {
+        const res = await fetch("/api/backlog");
+        const data = await res.json();
+        backlog = Array.isArray(data.backlog) ? data.backlog : [];
+        renderGrid();
+        setSync("synced");
+      } catch (err) {
+        console.error(err);
+        setSync("error");
+      }
+    }
+
+    async function saveBacklog() {
+      setSync("saving");
+      const secret = getSecret();
+      if (!secret) { setSync("denied"); return; }
+      try {
+        const res = await fetch("/api/backlog", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-edit-secret": secret,
+          },
+          body: JSON.stringify({ backlog }),
+        });
+        if (res.status === 401) {
+          localStorage.removeItem("edit_secret");
+          setSync("denied");
+          // Offer a retry with a fresh secret.
+          if (getSecret(true)) return saveBacklog();
+          return;
+        }
+        if (!res.ok) throw new Error("save failed " + res.status);
+        setSync("synced");
+      } catch (err) {
+        console.error(err);
+        setSync("error");
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // Mutations
+    // ------------------------------------------------------------------
+    function addGame(game) {
+      if (backlog.some((g) => g.id === game.id)) return; // no dupes
+      backlog.push(game);
+      renderGrid();
+      saveBacklog();
+    }
+
+    function removeGame(index) {
+      backlog.splice(index, 1);
+      renderGrid();
+      saveBacklog();
+    }
+
+    function moveGame(index, dir) {
+      const target = index + dir;
+      if (target < 0 || target >= backlog.length) return;
+      [backlog[index], backlog[target]] = [backlog[target], backlog[index]];
+      renderGrid();
+      saveBacklog();
+    }
+
+    // ------------------------------------------------------------------
+    // Rendering
+    // ------------------------------------------------------------------
+    function yearOf(released) {
+      return released ? String(released).slice(0, 4) : "—";
+    }
+
+    function renderGrid() {
+      grid.innerHTML = "";
+      $("empty-state").classList.toggle("hidden", backlog.length > 0);
+
+      backlog.forEach((game, index) => {
+        const card = document.createElement("div");
+        card.className =
+          "group relative rounded-xl overflow-hidden border border-slate-800 " +
+          "aspect-[3/4] cursor-grab select-none bg-slate-900";
+        card.draggable = true;
+        card.dataset.index = index;
+
+        const img = game.background_image
+          ? `<img src="${game.background_image}" alt=""
+                  class="absolute inset-0 w-full h-full object-cover"
+                  onerror="this.remove()" />`
+          : "";
+
+        card.innerHTML = `
+          ${img}
+          <div class="card-img-fallback absolute inset-0 -z-10"></div>
+          <!-- dark gradient overlay for legibility -->
+          <div class="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-black/10"></div>
+
+          <!-- delete -->
+          <button data-action="remove"
+            class="absolute top-2 right-2 w-8 h-8 rounded-full bg-black/60 hover:bg-rose-600
+                   text-white flex items-center justify-center opacity-0 group-hover:opacity-100
+                   transition" title="Remove">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+
+          <!-- title block -->
+          <div class="absolute bottom-0 left-0 right-0 p-3">
+            <h3 class="font-semibold leading-tight text-sm sm:text-base drop-shadow">
+              ${escapeHtml(game.name)}
+            </h3>
+            <p class="text-xs text-slate-300 mt-0.5">${yearOf(game.released)}</p>
+
+            <!-- mobile reorder arrows -->
+            <div class="flex gap-2 mt-2">
+              <button data-action="left"
+                class="flex-1 py-1 rounded bg-white/10 hover:bg-white/20 text-xs" title="Move left">
+                <i class="fa-solid fa-arrow-left"></i>
+              </button>
+              <button data-action="right"
+                class="flex-1 py-1 rounded bg-white/10 hover:bg-white/20 text-xs" title="Move right">
+                <i class="fa-solid fa-arrow-right"></i>
+              </button>
+            </div>
+          </div>
+        `;
+
+        // Button actions
+        card.querySelector('[data-action="remove"]').onclick = (e) => {
+          e.stopPropagation(); removeGame(index);
+        };
+        card.querySelector('[data-action="left"]').onclick = (e) => {
+          e.stopPropagation(); moveGame(index, -1);
+        };
+        card.querySelector('[data-action="right"]').onclick = (e) => {
+          e.stopPropagation(); moveGame(index, 1);
+        };
+
+        // Desktop drag-and-drop
+        card.addEventListener("dragstart", () => {
+          dragIndex = index;
+          card.classList.add("dragging");
+        });
+        card.addEventListener("dragend", () => {
+          dragIndex = null;
+          card.classList.remove("dragging");
+          document.querySelectorAll(".drop-target")
+            .forEach((el) => el.classList.remove("drop-target"));
+        });
+        card.addEventListener("dragover", (e) => {
+          e.preventDefault();
+          card.classList.add("drop-target");
+        });
+        card.addEventListener("dragleave", () => card.classList.remove("drop-target"));
+        card.addEventListener("drop", (e) => {
+          e.preventDefault();
+          card.classList.remove("drop-target");
+          if (dragIndex === null || dragIndex === index) return;
+          const [moved] = backlog.splice(dragIndex, 1);
+          backlog.splice(index, 0, moved);
+          renderGrid();
+          saveBacklog();
+        });
+
+        grid.appendChild(card);
+      });
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) =>
+        ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    // ------------------------------------------------------------------
+    // Search
+    // ------------------------------------------------------------------
+    const searchInput = $("search-input");
+    const resultsBox = $("search-results");
+    let searchTimer = null;
+
+    searchInput.addEventListener("input", () => {
+      clearTimeout(searchTimer);
+      const q = searchInput.value.trim();
+      if (!q) { hideResults(); return; }
+      searchTimer = setTimeout(() => runSearch(q), 350);
+    });
+
+    async function runSearch(q) {
+      $("search-spinner").classList.remove("hidden");
+      try {
+        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+        const data = await res.json();
+        renderResults(data.results || []);
+      } catch (err) {
+        console.error(err);
+        renderResults([]);
+      } finally {
+        $("search-spinner").classList.add("hidden");
+      }
+    }
+
+    function renderResults(results) {
+      if (!results.length) {
+        resultsBox.innerHTML =
+          `<div class="px-4 py-3 text-slate-500 text-sm">No games found.</div>`;
+        resultsBox.classList.remove("hidden");
+        return;
+      }
+      resultsBox.innerHTML = "";
+      results.forEach((game) => {
+        const row = document.createElement("button");
+        row.className =
+          "w-full flex items-center gap-3 px-3 py-2 hover:bg-slate-800 text-left transition";
+        const thumb = game.background_image
+          ? `<img src="${game.background_image}" class="w-12 h-12 rounded object-cover flex-shrink-0" onerror="this.classList.add('card-img-fallback'); this.removeAttribute('src');" />`
+          : `<div class="w-12 h-12 rounded card-img-fallback flex-shrink-0"></div>`;
+        row.innerHTML = `
+          ${thumb}
+          <div class="min-w-0">
+            <div class="font-medium truncate">${escapeHtml(game.name)}</div>
+            <div class="text-xs text-slate-400">${yearOf(game.released)}</div>
+          </div>
+          <i class="fa-solid fa-plus ml-auto text-sky-400"></i>
+        `;
+        row.onclick = () => {
+          addGame(game);
+          hideResults();
+          searchInput.value = "";
+        };
+        resultsBox.appendChild(row);
+      });
+      resultsBox.classList.remove("hidden");
+    }
+
+    function hideResults() {
+      resultsBox.classList.add("hidden");
+      resultsBox.innerHTML = "";
+    }
+
+    // Close dropdown when clicking outside.
+    document.addEventListener("click", (e) => {
+      if (!resultsBox.contains(e.target) && e.target !== searchInput) hideResults();
+    });
+
+    // ------------------------------------------------------------------
+    // Boot
+    // ------------------------------------------------------------------
+    window.addEventListener("load", loadBacklog);
+  </script>
+</body>
+</html>
