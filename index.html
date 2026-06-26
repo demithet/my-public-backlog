@@ -72,7 +72,7 @@
 
     <!-- Backlog grid -->
     <div id="grid"
-         class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4"></div>
+         class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
 
     <!-- Empty state -->
     <div id="empty-state" class="text-center py-20 text-slate-500 hidden">
@@ -206,7 +206,7 @@
         const card = document.createElement("div");
         card.className =
           "group relative rounded-xl overflow-hidden border border-slate-800 " +
-          "aspect-[3/4] cursor-grab select-none bg-slate-900";
+          "aspect-video cursor-grab select-none bg-slate-900";
         card.draggable = true;
         card.dataset.index = index;
 
