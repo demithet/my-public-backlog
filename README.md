@@ -37,9 +37,12 @@ so a bad overwrite is recoverable.
   | Name | Value |
   |------|-------|
   | `RAWG_API_KEY` | your RAWG key |
-  | `UPSTASH_REDIS_REST_URL` | from Upstash |
-  | `UPSTASH_REDIS_REST_TOKEN` | from Upstash |
   | `EDIT_SECRET` | **any strong random string you choose** — this is the edit password |
+
+  The Redis credentials are added automatically by the **Vercel Marketplace → Upstash**
+  integration as `KV_REST_API_URL` / `KV_REST_API_TOKEN`. `api/backlog.js` reads those,
+  and falls back to `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` if you wire
+  Upstash up manually instead.
 
 - Deploy. Done.
 

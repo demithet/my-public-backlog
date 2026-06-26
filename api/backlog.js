@@ -6,7 +6,12 @@
 
 import { Redis } from "@upstash/redis";
 
-const redis = Redis.fromEnv();
+// Works with either the Vercel Marketplace integration (KV_REST_API_*)
+// or a direct Upstash setup (UPSTASH_REDIS_REST_*).
+const redis = new Redis({
+  url: process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL,
+  token: process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN,
+});
 
 const KEY = "public_backlog";
 const BACKUP_KEY = "public_backlog:backup"; // last-known-good snapshot
