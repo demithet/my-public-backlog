@@ -35,6 +35,9 @@ export default async function handler(req, res) {
       name: g.name,
       background_image: g.background_image || null,
       released: g.released || null,
+      platforms: (g.platforms || [])
+        .map((p) => p && p.platform && p.platform.name)
+        .filter(Boolean),
     }));
 
     // Search results can be cached briefly at the edge — they rarely change.

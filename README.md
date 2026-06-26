@@ -8,6 +8,11 @@ browse the grid. **Editing is gated** behind a shared secret you set once per de
 - **Database:** Upstash Redis (a single JSON array under the `public_backlog` key)
 - **Game data + art:** [RAWG Video Games Database API](https://rawg.io/apidocs)
 
+Features: search + add games, drag-and-drop / arrow reordering, a live backlog
+count, a per-game free-text note shown on the card, a single platform badge
+(hierarchy: **PC → Switch 2 → Switch → others A–Z**), on-the-fly RAWG image
+resizing, and **installable PWA** support (offline launch via service worker).
+
 ---
 
 ## How it works
